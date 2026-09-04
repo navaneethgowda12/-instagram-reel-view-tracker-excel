@@ -1,0 +1,21 @@
+# Environment credentials (DO NOT COMMIT SECRETS)
+.env
+
+# Python cache & virtual environments
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+ENV/
+
+# Pytest / testing cache
+.pytest_cache/
+
+# Backups and temporary files
+backups/
+~$*.xlsx
+
+# Temporary / updated testing outputs (optional)
+testing1*.xlsx
