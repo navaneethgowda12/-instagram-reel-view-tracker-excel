@@ -68,6 +68,19 @@ def parse_args():
         help="Preview detected columns and reel URLs without calling Apify or spending any credits."
     )
 
+    parser.add_argument(
+        "--analyze-only",
+        action="store_true",
+        help="Compute engagement and Whop-style bot risk flags from existing Excel metrics without calling Apify."
+    )
+
+    parser.add_argument(
+        "--payout-cap",
+        type=int,
+        default=None,
+        help="Optional view payout cap (e.g. 100000) to flag reels snapping near the cap."
+    )
+
     return parser.parse_args()
 
 
@@ -86,7 +99,9 @@ def main():
             batch_size=args.batch_size,
             skip_completed=not args.no_resume,
             output_path=args.output,
-            dry_run=args.dry_run
+            dry_run=args.dry_run,
+            analyze_only=args.analyze_only,
+            payout_cap=args.payout_cap,
         )
         pipeline.run()
 

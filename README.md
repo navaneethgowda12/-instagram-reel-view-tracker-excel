@@ -1,23 +1,27 @@
-# 🎬 Instagram Reel View Tracker & Excel Sync System
+# 🎬 Instagram Reel View, Engagement & Bot Tracker
 
-A robust, credit-efficient, and scalable system designed to extract Instagram Reel URLs from large Excel sheets, track views, plays, likes, and comments using the Apify API, and safely update the Excel workbook.
+A credit-efficient, transparent system to extract Instagram Reel URLs from Excel sheets, scrape views and engagement metrics via Apify, and update your workbook with **3 clean columns** (**`Views`**, **`Engagement Rate`**, **`Flag`**) plus a dedicated **`Flagged Botted Reels`** review tab using a deterministic **Whop-style 0–100 Bot Risk Score** (without black-box ML models).
 
 ---
 
-## ⚡ Key Highlights & Architecture
+## ⚡ Key Features
 
-- **Minimal Apify Credit Usage**:
-  - Uses direct URL batching (default 25-50 links per actor run) to eliminate container startup overhead.
-  - Limits actor search depth to 1 and requests only essential fields (`views`, `plays`, `likes`, `comments`).
-- **Scalable & Fault Tolerant for Large Sheets**:
-  - **Auto-Resume & Checkpointing**: Automatically skips rows that already have views recorded. If a 5,000-row sheet is interrupted, it resumes from the exact un-scraped link without wasting credits.
-  - **Automatic Timestamped Backups**: Generates safety copies in `./backups/` before modifying any files.
-  - **Incremental Saves**: Writes data after every batch, preventing data loss in case of unexpected termination.
-- **Smart Column Detection**:
-  - Automatically identifies columns named `Reel Link`, `Instagram URL`, `URL`, `Link`, or any column containing valid Instagram URLs.
-  - Appends styled header columns (`Views`, `Plays`, `Likes`, `Comments`, `Status`, `Last Updated`) if missing.
-- **URL Sanitization**:
-  - Normalizes tracking query parameters (e.g. `?igsh=...`, `?utm_source=...`) and handles `/reel/` and `/p/` shortcodes.
+- **Clean 3-Column Main Sheet Output**:
+  - **`Views`**: Formatted view count (or `-` if private/unavailable).
+  - **`Engagement Rate`**: `(Likes + Comments + Shares + Saves) / Views × 100` (falls back to Partial ER using `Likes + Comments` when shares/saves are unavailable, or `-` when Instagram hides likes).
+  - **`Flag`**: Color-coded status — **`Potential Bot`** (`>= 60`), **`Needs Review`** (`40–59`), **`Clean`** (`< 40`), **`Likes Hidden`**, or scrape status (`Private / Unavailable`).
+- **Transparent Whop-Style Bot Detection (0–100 Score)**:
+  - **Rule 1 (`+40`)**: `LOW_ER_SUSPECT` — `Engagement Rate < 0.3%`
+  - **Rule 2 (`+25`)**: `LIKE_COMMENT_RATIO_ANOMALY` — `Likes / max(Comments, 1) > 100`
+  - **Rule 3 (`+25`)**: `VIEW_SPIKE_SUSPECT` — `Views > 10× Creator Median Views`
+  - **Rule 4 (`+10`)**: `VELOCITY_ANOMALY` / `VELOCITY_VIEW_DROP` — Snapshot comparison across re-scrapes (`--no-resume`) catching large view jumps with negligible engagement growth or sudden view drops (purged bot views)
+  - **Optional (`info`)**: `NEAR_PAYOUT_CAP` via `--payout-cap` to spot view counts snapping near a campaign payout cap
+- **Separate Workbook Sections (Tabs)**:
+  - **`Flagged Botted Reels` Tab**: Dedicated human-review queue of all `Potential Bot` and `Needs Review` reels sorted by risk score, showing raw `Likes`, `Comments`, `Creator Median Views`, `Bot Score`, `Bot Signals`, and preserving manual `Review Decision` and `Reviewer Notes` across runs.
+  - **`Creator Medians` Tab**: Per-creator baseline `Median Views` and `Median Engagement Rate` persisted across runs for Rule 3.
+  - **`Snapshot History` Tab**: Stores scraped raw metrics (`Creator`, `Views`, `Likes`, `Comments`, `Shares`, `Saves`, `Engagement`) per reel for `--analyze-only` and Rule 4 velocity checks.
+
+> **Human-in-the-loop policy:** Automated flags indicate a **hold for human review**, not an automatic rejection.
 
 ---
 
@@ -25,28 +29,30 @@ A robust, credit-efficient, and scalable system designed to extract Instagram Re
 
 ### 1. Setup Your Apify API Token
 
-Create a file named `.env` in the project root:
+Copy `.env.example` to `.env` and add your token:
 ```env
 APIFY_API_TOKEN=apify_api_YOUR_TOKEN_HERE
 BATCH_SIZE=25
 ```
-*(You can copy `.env.example` to `.env`)*
 
-### 2. Test Run Without Spending Credits (Dry Run)
-Preview detected columns and URLs without calling Apify:
+### 2. Dry Run (No Apify Credits Used)
 ```bash
 python cli.py --file sample_reels.xlsx --dry-run
 ```
 
-### 3. Run Live Tracking
-Track views on your Excel file:
+### 3. Run Live Scraping + Engagement & Bot Analysis
 ```bash
 python cli.py --file "your_excel_sheet.xlsx"
 ```
 
-Or pass your token directly via CLI flag:
+### 4. Re-Evaluate Existing Metrics Without Scraping
 ```bash
-python cli.py --file "your_excel_sheet.xlsx" --token "apify_api_YOUR_TOKEN_HERE"
+python cli.py --file "your_excel_sheet.xlsx" --analyze-only
+```
+
+### 5. Re-Scrape for Velocity Anomaly Checks (Layer 2)
+```bash
+python cli.py --file "your_excel_sheet.xlsx" --no-resume
 ```
 
 ---
@@ -57,10 +63,12 @@ python cli.py --file "your_excel_sheet.xlsx" --token "apify_api_YOUR_TOKEN_HERE"
 | :--- | :--- | :--- |
 | `-f`, `--file` | Path to the Excel `.xlsx` file (**Required**) | `None` |
 | `-t`, `--token` | Apify API token | Reads from `.env` |
-| `-b`, `--batch-size`| Number of URLs to process per Apify run batch | `25` |
-| `-o`, `--output` | Optional output file path (if not in-place update) | Overwrites input safely with backup |
-| `--dry-run` | Inspects rows and URLs without calling Apify | `False` |
-| `--no-resume` | Forces re-scraping of completed rows | `False` |
+| `-b`, `--batch-size` | Number of URLs per Apify batch | `25` |
+| `-o`, `--output` | Optional output file path | Updates input safely with backup |
+| `--dry-run` | Inspect rows and URLs without calling Apify | `False` |
+| `--no-resume` | Re-scrapes all rows (updates snapshots for Rule 4 velocity checks) | `False` |
+| `--analyze-only` | Computes engagement & bot flags from existing sheet/snapshot metrics without calling Apify | `False` |
+| `--payout-cap` | Optional view payout cap (e.g. `100000`) to flag cap-snapping | `None` |
 
 ---
 

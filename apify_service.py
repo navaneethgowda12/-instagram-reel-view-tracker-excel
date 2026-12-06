@@ -13,8 +13,45 @@ class ScrapedMetrics:
     shortcode: str
     url: str
     views: Optional[int] = None
+    likes: Optional[int] = None
+    comments: Optional[int] = None
+    shares: Optional[int] = None
+    saves: Optional[int] = None
+    creator: Optional[str] = None
     status: str = "Success"
     error_message: Optional[str] = None
+
+
+def _extract_non_negative_int(data: Dict[str, Any], keys: List[str]) -> Optional[int]:
+    """Returns the first non-negative integer value found across candidate keys."""
+    for key in keys:
+        val = data.get(key)
+        if val is None or isinstance(val, bool):
+            continue
+        try:
+            num = int(val)
+            if num >= 0:
+                return num
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _extract_creator(data: Dict[str, Any]) -> Optional[str]:
+    """Extracts creator handle/username from common Apify actor payload shapes."""
+    for key in ("ownerUsername", "username", "authorUsername", "channelName", "creator"):
+        val = data.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip().lstrip("@")
+
+    for nested_key in ("owner", "authorMeta", "author"):
+        nested = data.get(nested_key)
+        if isinstance(nested, dict):
+            for sub_key in ("username", "name", "uniqueId"):
+                val = nested.get(sub_key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip().lstrip("@")
+    return None
 
 
 class ApifyScraperService:
@@ -150,18 +187,47 @@ class ApifyScraperService:
             return
 
         # Extract Views (Reels on Instagram API usually store view counts in videoPlayCount or videoViewCount)
-        views = (
-            data.get("videoPlayCount")
-            or data.get("videoViewCount")
-            or data.get("viewCount")
-            or data.get("viewsCount")
-            or data.get("playCount")
-            or data.get("igPlayCount")
-            or data.get("views")
+        views = _extract_non_negative_int(
+            data,
+            [
+                "videoPlayCount",
+                "videoViewCount",
+                "viewCount",
+                "viewsCount",
+                "playCount",
+                "igPlayCount",
+                "views",
+            ],
         )
 
+        # Extract engagement metrics (likes, comments, shares, saves) and creator handle
+        likes = _extract_non_negative_int(
+            data,
+            ["likesCount", "likeCount", "likes", "diggCount"],
+        )
+        comments = _extract_non_negative_int(
+            data,
+            ["commentsCount", "commentCount", "comments"],
+        )
+        shares = _extract_non_negative_int(
+            data,
+            ["sharesCount", "shareCount", "shares", "resharesCount"],
+        )
+        saves = _extract_non_negative_int(
+            data,
+            ["savesCount", "saveCount", "saves", "collectCount", "bookmarksCount"],
+        )
+        creator = _extract_creator(data)
+
+        metric = results[item_shortcode]
+        metric.likes = likes
+        metric.comments = comments
+        metric.shares = shares
+        metric.saves = saves
+        metric.creator = creator
+
         if views is not None:
-            results[item_shortcode].views = int(views)
-            results[item_shortcode].status = "Success"
+            metric.views = views
+            metric.status = "Success"
         else:
-            results[item_shortcode].status = "No Views Data"
+            metric.status = "No Views Data"
